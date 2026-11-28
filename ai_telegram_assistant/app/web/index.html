@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Telegram Assistant</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #ffffff; --text: #191919; --muted: #666666; --border: #e3e5e8;
+  --accent: #257de0; --accent-text: #ffffff; --ok: #0a8a1f; --err: #c62828; --warn: #b26a00;
+  --input: #ffffff; --code: #f0f2f5;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111111; --card: #1c1c1c; --text: #efefef; --muted: #9c9c9c; --border: #2e2e2e;
+    --accent: #338ced; --ok: #2fbf4a; --err: #ef6b6b; --warn: #e0a23a; --input: #151515; --code: #151515;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111111; --card: #1c1c1c; --text: #efefef; --muted: #9c9c9c; --border: #2e2e2e;
+  --accent: #338ced; --ok: #2fbf4a; --err: #ef6b6b; --warn: #e0a23a; --input: #151515; --code: #151515;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 90px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 16px; }
+label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--input); color: var(--text); font: inherit; }
+textarea { min-height: 70px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button:disabled { opacity: .6; cursor: default; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field-with-btn { display: flex; gap: 6px; }
+.field-with-btn input { flex: 1; min-width: 0; }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.err { background: var(--err); } .dot.warn { background: var(--warn); }
+.result { font-size: 13px; margin-top: 8px; min-height: 1em; }
+.result.ok { color: var(--ok); } .result.err { color: var(--err); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { font-size: 12px; color: var(--muted); font-weight: 500; }
+.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.area { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.area h3 { font-size: 14px; margin: 0 0 6px; display: flex; justify-content: space-between; gap: 8px; }
+.area ul { margin: 0; padding: 0; list-style: none; font-size: 12px; max-height: 180px; overflow: auto; }
+.area li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.area li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--muted); }
+.on { color: var(--ok); font-weight: 600; }
+#log { background: var(--code); border: 1px solid var(--border); border-radius: 8px; height: 280px; overflow: auto; padding: 8px; font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.lvl-WARNING { color: var(--warn); } .lvl-ERROR, .lvl-CRITICAL { color: var(--err); }
+.savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--border); padding: 10px 16px; }
+.savebar .inner { max-width: 980px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+#dash { max-width: min(100%, 560px); border-radius: 10px; border: 1px solid var(--border); display: block; margin-top: 10px; }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Telegram Assistant</h1>
+  <p class="sub">Telegram-бот для Home Assistant на базе Google Gemini</p>
+
+  <div class="pills" id="pills">
+    <span class="pill"><span class="dot" id="st-bot"></span><span id="st-bot-t">Бот</span></span>
+    <span class="pill"><span class="dot" id="st-ha"></span>Home Assistant</span>
+    <span class="pill"><span class="dot" id="st-tr"></span>Учёт экономии</span>
+    <span class="pill"><span class="dot" id="st-gm"></span>Gemini</span>
+  </div>
+
+  <section class="card">
+    <h2>Подключения</h2>
+    <div class="grid">
+      <div>
+        <label for="telegram_token">Telegram Bot Token</label>
+        <div class="field-with-btn"><input id="telegram_token" type="password" autocomplete="off"><button type="button" data-clear="telegram_token" title="Очистить">×</button></div>
+      </div>
+      <div>
+        <label for="gemini_api_key">Gemini API Key</label>
+        <div class="field-with-btn"><input id="gemini_api_key" type="password" autocomplete="off"><button type="button" data-clear="gemini_api_key" title="Очистить">×</button></div>
+      </div>
+      <div>
+        <label for="model">Модель</label>
+        <div class="field-with-btn"><input id="model" list="models"><button type="button" id="load-models" title="Загрузить список моделей">↻</button></div>
+        <datalist id="models"></datalist>
+      </div>
+      <div>
+        <label for="fallback_model">Резервная модель (при лимитах)</label>
+        <input id="fallback_model" list="models">
+      </div>
+      <div>
+        <label for="proxy_url">Proxy URL (необязательно)</label>
+        <div class="field-with-btn"><input id="proxy_url" type="password" placeholder="http://user:pass@host:port или socks5://…" autocomplete="off"><button type="button" data-clear="proxy_url" title="Очистить">×</button></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button type="button" id="test-tg">Проверить Telegram</button>
+      <button type="button" id="test-gm">Проверить Gemini API</button>
+    </div>
+    <div class="result" id="test-result"></div>
+  </section>
+
+  <section class="card">
+    <h2>Доступ (whitelist)</h2>
+    <table>
+      <thead><tr><th style="width:30%">Telegram ID</th><th>Имя</th><th style="width:22%">Роль</th><th style="width:44px"></th></tr></thead>
+      <tbody id="wl"></tbody>
+    </table>
+    <div class="row" style="margin-top:10px"><button type="button" id="wl-add">+ Добавить пользователя</button></div>
+    <p class="hint">Сообщения от остальных ID отклоняются до обращения к ИИ. Неизвестному пользователю бот покажет его ID.</p>
+  </section>
+
+  <section class="card">
+    <h2>Расчёт экономии</h2>
+    <div class="grid">
+      <div><label for="tariff">Тариф за 1 кВт·ч</label><input id="tariff" type="number" step="0.01" min="0"></div>
+      <div><label for="currency">Валюта</label>
+        <select id="currency"><option>сум</option><option>руб</option><option>$</option></select></div>
+      <div><label for="presence_timeout_min">Мин. время без людей до отключения, мин</label><input id="presence_timeout_min" type="number" min="0" max="240"></div>
+      <div><label for="motion_window_min">«Недавнее движение», мин</label><input id="motion_window_min" type="number" min="1" max="240"></div>
+      <div><label for="timezone">Часовой пояс (пусто — как в системе)</label><input id="timezone" placeholder="Asia/Tashkent"></div>
+    </div>
+    <h2 style="margin-top:16px">Мощность по умолчанию, Вт</h2>
+    <div class="grid">
+      <div><label for="pw-light">Свет (light)</label><input id="pw-light" type="number" min="0"></div>
+      <div><label for="pw-climate">Климат (climate)</label><input id="pw-climate" type="number" min="0"></div>
+      <div><label for="pw-switch">Розетки (switch)</label><input id="pw-switch" type="number" min="0"></div>
+      <div><label for="pw-fan">Вентиляторы (fan)</label><input id="pw-fan" type="number" min="0"></div>
+    </div>
+    <div style="margin-top:12px">
+      <label for="overrides">Мощность отдельных устройств (по строке: <code>entity_id = Вт</code>)</label>
+      <textarea id="overrides" placeholder="climate.master_bedroom = 1800&#10;light.living_room_chandelier = 60"></textarea>
+      <p class="hint">Если у устройства есть сенсор мощности Powercalc (<code>sensor.&lt;имя&gt;_power</code>), он используется автоматически.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Дашборд экономии</h2>
+      <div class="row"><select id="period" style="width:auto">
+        <option value="today">Сегодня</option><option value="week">7 дней</option><option value="month" selected>30 дней</option><option value="year">Год</option>
+      </select><button type="button" id="dash-btn">Показать</button></div></div>
+    <img id="dash" alt="Дашборд экономии" hidden>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Комнаты и устройства</h2><button type="button" id="areas-refresh">Обновить</button></div>
+    <div class="result" id="areas-msg"></div>
+    <div class="areas" id="areas"></div>
+  </section>
+
+  <section class="card">
+    <h2>Журнал</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<div class="savebar"><div class="inner">
+  <span class="result" id="save-result" style="margin:0"></span>
+  <button type="button" class="primary" id="save">Сохранить и применить</button>
+</div></div>
+
+<script>
+const MASK = "••••••";
+const SECRETS = ["telegram_token", "gemini_api_key", "proxy_url"];
+const $ = (id) => document.getElementById(id);
+let cleared = new Set();
+let logSeq = 0;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+  return body;
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function setResult(el, ok, text) { el.className = "result " + (ok ? "ok" : "err"); el.textContent = text; }
+
+function wlRow(u = { id: "", name: "", role: "user" }) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input class="wl-id" inputmode="numeric" value="${esc(u.id)}" placeholder="123456789"></td>
+    <td><input class="wl-name" value="${esc(u.name)}" placeholder="Имя"></td>
+    <td><select class="wl-role"><option value="admin">Администратор</option><option value="user">Пользователь</option><option value="guest">Гость</option></select></td>
+    <td><button type="button" title="Удалить">✕</button></td>`;
+  tr.querySelector(".wl-role").value = u.role || "user";
+  tr.querySelector("button").onclick = () => tr.remove();
+  $("wl").appendChild(tr);
+}
+
+function fill(s) {
+  for (const k of SECRETS) {
+    const el = $(k);
+    el.value = "";
+    el.placeholder = s[k] === MASK ? "сохранено (оставьте пустым, чтобы не менять)" : (k === "proxy_url" ? "http://user:pass@host:port или socks5://…" : "не задано");
+  }
+  for (const k of ["model", "fallback_model", "tariff", "currency", "presence_timeout_min", "motion_window_min", "timezone"]) $(k).value = s[k] ?? "";
+  for (const d of ["light", "climate", "switch", "fan"]) $("pw-" + d).value = s.default_power_w?.[d] ?? "";
+  $("overrides").value = Object.entries(s.entity_power_overrides || {}).map(([k, v]) => `${k} = ${v}`).join("\n");
+  $("wl").innerHTML = "";
+  (s.whitelist || []).forEach(wlRow);
+  cleared = new Set();
+}
+
+function collect() {
+  const p = {};
+  for (const k of SECRETS) {
+    const v = $(k).value.trim();
+    p[k] = cleared.has(k) && !v ? "" : (v || MASK);
+  }
+  p.model = $("model").value.trim();
+  p.fallback_model = $("fallback_model").value.trim();
+  p.tariff = parseFloat($("tariff").value) || 0;
+  p.currency = $("currency").value;
+  p.presence_timeout_min = parseInt($("presence_timeout_min").value || "0", 10);
+  p.motion_window_min = parseInt($("motion_window_min").value || "20", 10);
+  p.timezone = $("timezone").value.trim();
+  p.default_power_w = {};
+  for (const d of ["light", "climate", "switch", "fan"]) p.default_power_w[d] = parseFloat($("pw-" + d).value) || 0;
+  p.entity_power_overrides = {};
+  for (const line of $("overrides").value.split("\n")) {
+    const m = line.match(/^\s*([a-z_]+\.[a-z0-9_]+)\s*[=:]\s*([\d.]+)\s*$/i);
+    if (m) p.entity_power_overrides[m[1]] = parseFloat(m[2]);
+  }
+  p.whitelist = [...$("wl").querySelectorAll("tr")].map((tr) => ({
+    id: parseInt(tr.querySelector(".wl-id").value.trim(), 10),
+    name: tr.querySelector(".wl-name").value.trim(),
+    role: tr.querySelector(".wl-role").value,
+  })).filter((u) => Number.isFinite(u.id));
+  return p;
+}
+
+async function loadSettings() { fill(await api("api/settings")); }
+
+async function save() {
+  const btn = $("save"); btn.disabled = true;
+  try {
+    const r = await api("api/settings", { method: "POST", body: JSON.stringify(collect()) });
+    fill(r.settings);
+    setResult($("save-result"), true, r.changed.length ? "Сохранено, изменения применены" : "Изменений нет");
+    setTimeout(refreshStatus, 1500);
+  } catch (e) { setResult($("save-result"), false, "Ошибка: " + e.message); }
+  finally { btn.disabled = false; }
+}
+
+async function test(path, label) {
+  const out = $("test-result"); out.className = "result"; out.textContent = label + ": проверка…";
+  try {
+    const r = await api(path, { method: "POST" });
+    if (r.ok) setResult(out, true, label + ": OK " + (r.username ? "@" + r.username : `(${r.model}: «${r.reply}»)`));
+    else setResult(out, false, label + ": " + r.error);
+  } catch (e) { setResult(out, false, label + ": " + e.message); }
+}
+
+async function loadModels() {
+  const out = $("test-result"); out.className = "result"; out.textContent = "Загрузка моделей…";
+  const r = await api("api/models");
+  if (!r.ok) return setResult(out, false, "Модели: " + r.error + " (сначала сохраните ключ)");
+  $("models").innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join("");
+  setResult(out, true, `Доступно моделей: ${r.models.length}`);
+}
+
+function dot(id, state) { $(id).className = "dot " + state; }
+async function refreshStatus() {
+  try {
+    const s = await api("api/status");
+    dot("st-bot", s.bot.startsWith("running") ? "ok" : s.bot === "no_token" ? "warn" : "err");
+    $("st-bot-t").textContent = s.bot.startsWith("running") ? "Бот " + s.bot.replace("running as ", "") : s.bot === "no_token" ? "Бот: нет токена" : "Бот: " + s.bot;
+    dot("st-ha", s.home_assistant.ok ? "ok" : "err");
+    dot("st-tr", s.savings_tracker === "connected" ? "ok" : "warn");
+    dot("st-gm", s.gemini_configured ? "ok" : "warn");
+  } catch (e) { /* ignore */ }
+}
+
+async function loadAreas(force = false) {
+  const msg = $("areas-msg"); msg.textContent = "";
+  const r = await api("api/areas" + (force ? "?force=true" : ""));
+  if (!r.ok) { setResult(msg, false, r.error); $("areas").innerHTML = ""; return; }
+  if (!r.areas.length) { setResult(msg, false, "В Home Assistant нет зон (Areas). Создайте зоны и привяжите к ним устройства."); }
+  const interesting = new Set(["light", "switch", "climate", "fan", "cover", "media_player", "binary_sensor", "sensor"]);
+  $("areas").innerHTML = r.areas.map((a) => {
+    const ents = a.entities.filter((e) => interesting.has(e.domain));
+    const occ = a.occupied === null ? "" : a.occupied ? '<span class="on">люди</span>' : '<span class="muted">пусто</span>';
+    return `<div class="area"><h3><span>${esc(a.name)}</span>${occ}</h3><ul>${ents.map((e) =>
+      `<li title="${esc(e.entity_id)}"><span>${esc(e.name)}</span><span class="${["on", "playing", "open", "cool", "heat", "heat_cool", "auto", "dry"].includes(e.state) ? "on" : "muted"}">${esc(e.state)}</span></li>`
+    ).join("") || '<li class="muted">нет устройств</li>'}</ul></div>`;
+  }).join("");
+}
+
+async function pollLogs() {
+  try {
+    const r = await api("api/logs?since=" + logSeq);
+    const box = $("log");
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+    for (const rec of r.records) {
+      const div = document.createElement("div");
+      div.className = "lvl-" + rec.level;
+      div.textContent = `${rec.time} ${rec.level.padEnd(7)} ${rec.message}`;
+      box.appendChild(div);
+      logSeq = rec.seq;
+    }
+    while (box.childElementCount > 500) box.firstChild.remove();
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  } catch (e) { /* ignore */ }
+}
+
+function showDash() {
+  const img = $("dash");
+  img.hidden = false;
+  img.src = `api/savings.png?period=${$("period").value}&t=${Date.now()}`;
+}
+
+document.querySelectorAll("[data-clear]").forEach((b) => b.onclick = () => {
+  const k = b.dataset.clear; $(k).value = ""; $(k).placeholder = "будет очищено при сохранении"; cleared.add(k);
+});
+$("wl-add").onclick = () => wlRow();
+$("save").onclick = save;
+$("test-tg").onclick = () => test("api/test/telegram", "Telegram");
+$("test-gm").onclick = () => test("api/test/gemini", "Gemini");
+$("load-models").onclick = loadModels;
+$("areas-refresh").onclick = () => loadAreas(true);
+$("dash-btn").onclick = showDash;
+
+loadSettings().catch((e) => setResult($("save-result"), false, "Не удалось загрузить настройки: " + e.message));
+refreshStatus(); loadAreas().catch(() => {}); pollLogs();
+setInterval(pollLogs, 3000);
+setInterval(refreshStatus, 15000);
+</script>
+</body>
+</html>

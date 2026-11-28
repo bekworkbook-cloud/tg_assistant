@@ -1,0 +1,19 @@
+name: AI Telegram Assistant
+version: "0.1.0"
+slug: ai_telegram_assistant
+description: Telegram bot for Home Assistant powered by Google Gemini (function calling) with energy-savings reports
+url: https://github.com/bekworkbook-cloud/tg_assistant
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:robot-happy-outline
+panel_title: AI Assistant
+panel_admin: true
+options: {}
+schema: {}

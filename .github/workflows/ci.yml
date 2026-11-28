@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build add-on image (amd64)
+        run: docker build -t addon-test ai_telegram_assistant
+      - name: Smoke test inside the image (only runtime requirements are installed)
+        run: |
+          docker run --rm addon-test python -c "import app.main, app.web; print('imports ok')"
+          docker run -d --name addon -e DATA_DIR=/tmp/d -e HA_URL=http://127.0.0.1:9 -e ALLOW_ALL_IPS=1 -p 8099:8099 addon-test
+          for i in $(seq 1 20); do curl -fs localhost:8099/api/status && break; sleep 1; done
+          curl -fs localhost:8099/ > /dev/null
+          docker logs addon
