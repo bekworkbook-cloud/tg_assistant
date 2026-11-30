@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import defaultdict
 from datetime import datetime
 from typing import Any, Callable
@@ -23,6 +24,9 @@ from .tools import ACTIONS, HVAC_MODES, ToolContext, execute_tool
 log = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 5
+# 429 (quota) / 503 (high demand): don't retry the same model, switch to fallback and rest it
+OVERLOAD_CODES = (429, 503)
+MODEL_COOLDOWN = 60  # seconds
 HISTORY_TURNS = 10
 ALL_HOUSE = "весь дом"
 
@@ -125,6 +129,7 @@ class GeminiAgent:
         self.history: dict[int, list[types.Content]] = defaultdict(list)
         self._locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._httpx: httpx.AsyncClient | None = None
+        self._cooldown_until: dict[str, float] = {}
 
     # ---------- configuration ----------
     def configure(self, settings: Settings) -> None:
@@ -154,18 +159,28 @@ class GeminiAgent:
         models = [model]
         if self.settings and self.settings.fallback_model and self.settings.fallback_model != model:
             models.append(self.settings.fallback_model)
+        now = time.monotonic()
+        available = [m for m in models if self._cooldown_until.get(m, 0) <= now]
+        if not available:
+            wait = int(min(self._cooldown_until[m] for m in models) - now) + 1
+            raise GeminiUnavailable(f"Gemini сейчас перегружен. Попробуйте через {wait} с.")
+        if available[0] != model:
+            log.info("Gemini %s is cooling down after overload, using %s", model, available[0])
         last_exc: Exception | None = None
-        for m in models:
+        for m in available:
             for attempt in range(len(delays) + 1):
                 try:
                     return await self.client.aio.models.generate_content(model=m, contents=contents, config=config)
                 except errors.APIError as exc:
                     last_exc = exc
-                    retriable = exc.code in (429, 500, 502, 503, 504)
                     log.warning("Gemini %s error %s (attempt %d): %s", m, exc.code, attempt + 1, exc.message)
                     if exc.code == 404:
                         break  # unknown model → try fallback
-                    if not retriable:
+                    if exc.code in OVERLOAD_CODES:
+                        # Retrying an overloaded / out-of-quota model only adds load: skip it for a while
+                        self._cooldown_until[m] = time.monotonic() + MODEL_COOLDOWN
+                        break
+                    if exc.code not in (500, 502, 504):
                         raise GeminiUnavailable(_explain(exc)) from exc
                     if attempt < len(delays):
                         await asyncio.sleep(delays[attempt])
@@ -286,6 +301,8 @@ def _explain(exc: errors.APIError) -> str:
         return "Gemini отклонил API-ключ (проверьте ключ в настройках аддона)."
     if exc.code == 429:
         return "Превышена бесплатная квота Gemini. Попробуйте через минуту."
+    if exc.code == 503:
+        return "Gemini сейчас перегружен. Попробуйте через минуту."
     if exc.code == 404:
         return "Модель Gemini не найдена. Выберите другую модель в настройках аддона."
     if exc.code == 400 and "location" in (exc.message or "").lower():

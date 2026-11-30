@@ -90,12 +90,55 @@ async def test_savings_report_attaches_photo(make_agent):
     assert answer == "Отчёт готов" and len(ctx.pending_photos) == 1
 
 
-async def test_retry_on_429_then_fallback_model(make_agent):
-    e429 = errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})
-    agent, models = make_agent([e429, e429, e429, text_response("ok")])
+def api_error(code):
+    cls = errors.ClientError if code < 500 else errors.ServerError
+    return cls(code, {"error": {"code": code, "message": "x", "status": "X"}})
+
+
+@pytest.mark.parametrize("code", [429, 503])
+async def test_overload_switches_to_fallback_without_retrying(make_agent, code):
+    agent, models = make_agent([api_error(code), text_response("ok")])
     answer, _ = await agent.ask(1, "привет")
     assert answer == "ok"
-    assert [m for m, _, _ in models.requests] == ["main-model"] * 3 + ["lite-model"]
+    assert [m for m, _, _ in models.requests] == ["main-model", "lite-model"]
+
+
+async def test_overloaded_model_is_skipped_during_cooldown(make_agent):
+    agent, models = make_agent([
+        api_error(503),
+        fc_response(("get_home_status", {})),  # fallback, tool round 1
+        text_response("ok"),  # tool round 2 goes straight to fallback
+        text_response("ok2"),  # next message too (another user)
+    ])
+    await agent.ask(1, "статус")
+    await agent.ask(2, "привет")
+    assert [m for m, _, _ in models.requests] == ["main-model"] + ["lite-model"] * 3
+
+
+async def test_cooldown_expires(make_agent, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(gemini_agent.time, "monotonic", lambda: clock[0])
+    agent, models = make_agent([api_error(503), text_response("a"), text_response("b")])
+    await agent.ask(1, "1")
+    clock[0] += gemini_agent.MODEL_COOLDOWN + 1
+    await agent.ask(1, "2")
+    assert [m for m, _, _ in models.requests] == ["main-model", "lite-model", "main-model"]
+
+
+async def test_all_models_overloaded_fails_fast(make_agent):
+    agent, models = make_agent([api_error(503), api_error(503)])
+    with pytest.raises(GeminiUnavailable, match="перегружен"):
+        await agent.ask(1, "1")
+    with pytest.raises(GeminiUnavailable, match="перегружен"):
+        await agent.ask(1, "2")
+    assert len(models.requests) == 2  # second message didn't hit the API at all
+
+
+async def test_transient_500_is_retried_on_same_model(make_agent):
+    agent, models = make_agent([api_error(500), text_response("ok")])
+    answer, _ = await agent.ask(1, "привет")
+    assert answer == "ok"
+    assert [m for m, _, _ in models.requests] == ["main-model", "main-model"]
 
 
 async def test_bad_key_is_explained(make_agent):
