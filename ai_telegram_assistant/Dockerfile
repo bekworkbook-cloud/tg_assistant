@@ -1,5 +1,6 @@
-ARG BUILD_FROM=python:3.11-alpine
-FROM ${BUILD_FROM}
+# Base image is fixed on purpose: Supervisor always passes --build-arg BUILD_FROM
+# (ghcr.io/home-assistant/base:latest by default, which has no Python), so it must not be used here.
+FROM docker.io/library/python:3.11-alpine
 
 ARG BUILD_VERSION=dev
 ENV BUILD_VERSION=${BUILD_VERSION}

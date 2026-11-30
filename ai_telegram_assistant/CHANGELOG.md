@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Исправлена сборка в Home Assistant: Supervisor подставлял `BUILD_FROM=ghcr.io/home-assistant/base:latest` (образ без Python), поэтому `pip` не находился. Базовый образ `python:3.11-alpine` теперь зафиксирован в `Dockerfile`.
+
 ## 0.1.1
 
 - Сборка без устаревшего `build.yaml`: базовый образ задан прямо в `Dockerfile`.

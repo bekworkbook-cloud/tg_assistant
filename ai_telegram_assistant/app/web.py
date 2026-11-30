@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).parent / "web"
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1", "::1"}
-VERSION = os.environ.get("BUILD_VERSION", "0.1.1")
+VERSION = os.environ.get("BUILD_VERSION", "0.1.2")
 
 
 @dataclass

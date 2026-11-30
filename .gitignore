@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 /data/
 *.db
+ha_token.txt
