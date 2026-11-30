@@ -1,5 +1,5 @@
 name: AI Telegram Assistant
-version: "0.1.0"
+version: "0.1.1"
 slug: ai_telegram_assistant
 description: Telegram bot for Home Assistant powered by Google Gemini (function calling) with energy-savings reports
 url: https://github.com/bekworkbook-cloud/tg_assistant
