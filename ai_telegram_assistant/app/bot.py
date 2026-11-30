@@ -22,8 +22,9 @@ from .tools import ToolContext, get_home_status, get_savings_report
 log = logging.getLogger(__name__)
 
 TG_LIMIT = 4000
+MAX_MEDIA_BYTES = 15 * 1024 * 1024  # stays under Gemini's 20 MB inline request limit
 HELP = (
-    "Я ассистент умного дома. Пишите или говорите обычным языком:\n"
+    "Я ассистент умного дома. Пишите, отправляйте голосовые или кружочки обычным языком:\n"
     "• «Что сейчас включено дома?»\n"
     "• «Выключи свет в зале и поставь кондиционер в спальне на 23»\n"
     "• «Сколько сэкономили за месяц?»\n\n"
@@ -142,16 +143,17 @@ class BotRunner:
                 await message.answer(f"⚠️ {data['error']}")
             await self._send_photos(message, ctx)
 
-        @router.message(F.voice | F.audio)
+        @router.message(F.voice | F.audio | F.video_note)
         async def voice(message: Message) -> None:
-            media = message.voice or message.audio
-            if media.file_size and media.file_size > 15 * 1024 * 1024:
-                await message.answer("Слишком длинное аудио.")
+            media = message.voice or message.audio or message.video_note
+            if media.file_size and media.file_size > MAX_MEDIA_BYTES:
+                await message.answer("Слишком длинная запись.")
                 return
             buf = io.BytesIO()
             await message.bot.download(media, destination=buf)
-            mime = getattr(media, "mime_type", None) or "audio/ogg"
-            await self._ask(message, text=message.caption, audio=buf.getvalue(), mime=mime)
+            default_mime = "video/mp4" if message.video_note else "audio/ogg"
+            mime = getattr(media, "mime_type", None) or default_mime
+            await self._ask(message, text=message.caption, media=buf.getvalue(), mime=mime)
 
         @router.message(F.text)
         async def text(message: Message) -> None:
@@ -159,7 +161,7 @@ class BotRunner:
 
         @router.message()
         async def other(message: Message) -> None:
-            await message.answer("Я понимаю текст и голосовые сообщения.")
+            await message.answer("Я понимаю текст, голосовые и видеосообщения (кружочки).")
 
         dp.include_router(router)
         return dp
@@ -169,10 +171,17 @@ class BotRunner:
             await message.answer_photo(BufferedInputFile(png, filename=f"savings_{i}.png"), caption=caption[:1000])
         ctx.pending_photos.clear()
 
-    async def _ask(self, message: Message, text: str | None, audio: bytes | None = None, mime: str = "audio/ogg") -> None:
+    async def _ask(self, message: Message, text: str | None, media: bytes | None = None, mime: str = "audio/ogg") -> None:
         typing = asyncio.create_task(self._keep_typing(message))
         try:
-            answer, ctx = await self.agent.ask(message.from_user.id, text=text, audio=audio, audio_mime=mime)
+            if media is not None:
+                transcript = await self.agent.transcribe(media, mime)
+                if not transcript:
+                    await message.answer("🎤 Не удалось разобрать речь. Повторите или напишите текстом.")
+                    return
+                await message.answer(f"🎤 «{transcript[:TG_LIMIT - 10]}»")
+                text = f"{text}\n{transcript}" if text else transcript
+            answer, ctx = await self.agent.ask(message.from_user.id, text=text or "")
         except GeminiUnavailable as exc:
             answer, ctx = f"⚠️ {exc}", None
         except HAError as exc:

@@ -43,8 +43,18 @@ SYSTEM_PROMPT = """Ты — голосовой и текстовый ассис�
   Если инструмент вернул error и candidates — коротко уточни у пользователя, какую комнату он имел в виду.
 - Сообщай только о фактически выполненном (поле devices/state в ответе инструмента). Ошибки объясняй просто.
 - После get_savings_report картинка-дашборд уже отправлена — дай 1–2 предложения с главными цифрами.
+- Голосовые сообщения приходят как автоматическая расшифровка: учитывай возможные ошибки распознавания
+  (похожие по звучанию слова, названия комнат).
 - Отвечай кратко, дружелюбно, на языке пользователя (по умолчанию — русский). Без Markdown-таблиц.
 """
+
+
+NO_SPEECH = "[нет речи]"
+TRANSCRIBE_PROMPT = (
+    "Дословно расшифруй речь из этой записи на языке оригинала. "
+    "Верни только расшифровку: без пояснений, кавычек и форматирования. "
+    f"Если речи нет или она неразборчива — ответь ровно: {NO_SPEECH}"
+)
 
 
 def build_tools(area_names: list[str]) -> types.Tool:
@@ -214,9 +224,22 @@ class GeminiAgent:
                 names.append(name)
         return sorted(set(names))
 
+    async def transcribe(self, media: bytes, mime_type: str) -> str:
+        """Verbatim transcript of a voice / audio / video note. Empty string if there is no speech."""
+        assert self.settings
+        resp = await self._generate(
+            self.settings.model,
+            [types.Content(role="user", parts=[
+                types.Part.from_bytes(data=media, mime_type=mime_type),
+                types.Part(text=TRANSCRIBE_PROMPT),
+            ])],
+            types.GenerateContentConfig(temperature=0),
+        )
+        text = (resp.text or "").strip().strip("«»\"").strip()
+        return "" if text == NO_SPEECH else text
+
     # ---------- conversation ----------
-    async def ask(self, user_id: int, text: str | None = None, audio: bytes | None = None,
-                  audio_mime: str = "audio/ogg") -> tuple[str, ToolContext]:
+    async def ask(self, user_id: int, text: str) -> tuple[str, ToolContext]:
         assert self.settings
         ctx = self.ctx_factory()
         async with self._locks[user_id]:
@@ -235,13 +258,7 @@ class GeminiAgent:
                 temperature=0.3,
             )
 
-            parts: list[types.Part] = []
-            if audio is not None:
-                parts.append(types.Part.from_bytes(data=audio, mime_type=audio_mime))
-                parts.append(types.Part(text=text or "Это голосовое сообщение пользователя. Выполни просьбу из него."))
-            else:
-                parts.append(types.Part(text=text or ""))
-            user_msg = types.Content(role="user", parts=parts)
+            user_msg = types.Content(role="user", parts=[types.Part(text=text)])
 
             history = self.history[user_id]
             contents = [*history, user_msg]
@@ -273,12 +290,7 @@ class GeminiAgent:
             if not answer:
                 answer = "Готово." if ctx.pending_photos else "Не получилось сформулировать ответ."
 
-            # Store history without heavy audio bytes
-            stored_user = user_msg
-            if audio is not None:
-                stored_user = types.Content(role="user", parts=[types.Part(text="[голосовое сообщение пользователя]")])
-            new_history = [*history, stored_user, *contents[len(history) + 1:]]
-            self.history[user_id] = _trim_history(new_history, HISTORY_TURNS)
+            self.history[user_id] = _trim_history(contents, HISTORY_TURNS)
             return answer, ctx
 
 

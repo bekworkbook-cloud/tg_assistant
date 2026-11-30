@@ -148,14 +148,26 @@ async def test_bad_key_is_explained(make_agent):
         await agent.ask(1, "привет")
 
 
-async def test_history_kept_and_audio_not_stored(make_agent):
+async def test_transcribe_sends_media_without_tools(make_agent):
+    agent, models = make_agent([text_response("  «Выключи свет в зале»\n")])
+    assert await agent.transcribe(b"OggS....", "audio/ogg") == "Выключи свет в зале"
+    model, contents, config = models.requests[0]
+    assert model == "main-model" and config.tools is None
+    assert contents[0].parts[0].inline_data.mime_type == "audio/ogg"
+
+
+async def test_transcribe_no_speech(make_agent):
+    agent, _ = make_agent([text_response(gemini_agent.NO_SPEECH), text_response("")])
+    assert await agent.transcribe(b"x", "video/mp4") == ""
+    assert await agent.transcribe(b"x", "video/mp4") == ""
+
+
+async def test_history_keeps_transcript_for_follow_ups(make_agent):
     agent, models = make_agent([text_response("a1"), text_response("a2")])
-    await agent.ask(7, audio=b"OggS....")
-    first_parts = models.requests[0][1][0].parts
-    assert first_parts[0].inline_data.mime_type == "audio/ogg"
-    await agent.ask(7, "и ещё")
+    await agent.ask(7, "выключи свет в зале")
+    await agent.ask(7, "и в спальне тоже")
     sent = models.requests[1][1]
-    assert sent[0].parts[0].text == "[голосовое сообщение пользователя]"
+    assert sent[0].parts[0].text == "выключи свет в зале"
     assert [c.role for c in sent] == ["user", "model", "user"]
     agent.reset(7)
     assert agent.history.get(7) is None
